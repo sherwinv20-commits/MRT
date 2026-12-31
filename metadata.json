@@ -1,0 +1,6 @@
+{
+  "name": "MRT Rush Hour",
+  "description": "A Minecraft-style 3D voxel packing game set during Manila MRT-3 rush hour. Fit as many Pinoy commuters as you can inside the train before the doors close and it departs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
