@@ -24,6 +24,7 @@ import {
 import {
   CELL_SIZE,
   PLATFORM_Y,
+  PersonDanceRig,
   TrainRig,
   buildCommuterGroupMesh,
   buildEdsaVehicle,
@@ -51,6 +52,15 @@ interface QueueVisual {
   hitBox: THREE.Mesh;
   baseX: number;
   baseZ: number;
+  baseScale: number;
+  slotX: number;
+  slotZ: number;
+  stressBarGroup: THREE.Group;
+  stressFill: THREE.Mesh;
+  stressFillMat: THREE.MeshBasicMaterial;
+  baseBarY: number;
+  sweatTimer: number;
+  danceRigs: PersonDanceRig[];
 }
 
 interface Particle {
@@ -109,6 +119,7 @@ export class MrtGameEngine {
   private ghostContainer: THREE.Group;
   private tileHighlightContainer: THREE.Group;
   private particleContainer: THREE.Group;
+  private boardingArrowGroup: THREE.Group;
   private stationSignMesh: THREE.Mesh | null = null;
   private canopyGroup: THREE.Group | null = null;
 
@@ -127,6 +138,11 @@ export class MrtGameEngine {
   private clouds: Cloud[] = [];
   private particles: Particle[] = [];
   private particleGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+  private stressBorderGeo = new THREE.BoxGeometry(1.56, 0.24, 0.05);
+  private stressTrackGeo = new THREE.BoxGeometry(1.44, 0.14, 0.06);
+  private stressFillGeo = new THREE.BoxGeometry(1.44, 0.14, 0.075);
+  private stressBorderMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  private stressTrackMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
 
   // Game State
   private phase: GamePhase = 'title';
@@ -150,6 +166,7 @@ export class MrtGameEngine {
   private fullRowSet = new Set<number>();
   private tightFits = 0;
   private boboCount = 0;
+  private lateCount = 0;
   private comboStreak = 0;
   private squeezeCharges = 2;
   private squeezeCooldown = 0;
@@ -246,12 +263,14 @@ export class MrtGameEngine {
     this.ghostContainer = new THREE.Group();
     this.tileHighlightContainer = new THREE.Group();
     this.particleContainer = new THREE.Group();
+    this.boardingArrowGroup = new THREE.Group();
 
     this.trainAnchor.add(this.placedContainer);
     this.trainAnchor.add(this.ghostContainer);
     this.trainAnchor.add(this.tileHighlightContainer);
 
     this.scene.add(this.envGroup);
+    this.scene.add(this.boardingArrowGroup);
     this.scene.add(this.trainAnchor);
     this.scene.add(this.queueContainer);
     this.scene.add(this.particleContainer);
@@ -783,12 +802,49 @@ export class MrtGameEngine {
       mat.needsUpdate = true;
     }
 
+    // Rebuild yellow-and-white platform boarding arrow decals aligned to each door pair
+    this.rebuildBoardingArrows(cfg);
+
     // Initialize grid: -1 empty, -2 pole obstacle
     this.grid = Array.from({ length: cfg.cols }, () => Array<number>(cfg.rows).fill(-1));
     for (const [c, r] of cfg.poles) {
       if (c >= 0 && c < cfg.cols && r >= 0 && r < cfg.rows) {
         this.grid[c][r] = -2;
       }
+    }
+  }
+
+  private rebuildBoardingArrows(cfg: DifficultyConfig): void {
+    while (this.boardingArrowGroup.children.length > 0) {
+      this.boardingArrowGroup.remove(this.boardingArrowGroup.children[0]);
+    }
+    const sorted = [...cfg.doorRows].sort((a, b) => a - b);
+    const spans: Array<[number, number]> = [];
+    for (const r of sorted) {
+      if (spans.length === 0 || r > spans[spans.length - 1][1] + 1) {
+        spans.push([r, r]);
+      } else {
+        spans[spans.length - 1][1] = r;
+      }
+    }
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.textures.platformBoardingArrows,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    for (const [startR, endR] of spans) {
+      const centerX = (gridToLocalX(startR, cfg.rows) + gridToLocalX(endR, cfg.rows)) / 2;
+      const spanW = (endR - startR + 1) * CELL_SIZE + 0.36;
+      const decal = new THREE.Mesh(new THREE.PlaneGeometry(spanW, 1.38), mat);
+      decal.rotation.x = -Math.PI / 2;
+      decal.position.set(centerX, 0.024, 3.62);
+      decal.renderOrder = 1;
+      this.boardingArrowGroup.add(decal);
     }
   }
 
@@ -820,6 +876,7 @@ export class MrtGameEngine {
       kind,
       rotation: 0,
       colorVariant: Math.floor(Math.random() * 12),
+      stress: 0,
     };
   }
 
@@ -875,9 +932,29 @@ export class MrtGameEngine {
       hitBox.position.set(slotX, 0.9, slotZ);
       hitBox.userData = { queueIndex: idx };
 
+      // Floating 3D billboarded stress bar above each waiting commuter group
+      const stressBarGroup = new THREE.Group();
+      const baseBarY = PLATFORM_Y + 2.08;
+      stressBarGroup.position.set(slotX, baseBarY, slotZ);
+      stressBarGroup.visible = this.phase === 'playing' || this.phase === 'arriving';
+
+      const borderMesh = new THREE.Mesh(this.stressBorderGeo, this.stressBorderMat);
+      const trackMesh = new THREE.Mesh(this.stressTrackGeo, this.stressTrackMat);
+      trackMesh.position.z = 0.008;
+
+      const stressFillMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+      const stressFill = new THREE.Mesh(this.stressFillGeo, stressFillMat);
+      stressFill.position.z = 0.018;
+      const initFrac = Math.max(0.03, Math.min(1, inst.stress / 100));
+      stressFill.scale.x = initFrac;
+      stressFill.position.x = -(1.44 * (1 - initFrac)) / 2;
+
+      stressBarGroup.add(borderMesh, trackMesh, stressFill);
+
       this.queueContainer.add(g);
       this.queueContainer.add(hitBox);
       this.queueContainer.add(ring);
+      this.queueContainer.add(stressBarGroup);
 
       this.queueVisuals.push({
         uid: inst.uid,
@@ -885,6 +962,15 @@ export class MrtGameEngine {
         hitBox,
         baseX: slotX + offsetX,
         baseZ: slotZ + offsetZ,
+        baseScale: scale,
+        slotX,
+        slotZ,
+        stressBarGroup,
+        stressFill,
+        stressFillMat,
+        baseBarY,
+        sweatTimer: 0.25 + Math.random() * 0.35,
+        danceRigs: (g.userData.danceRigs as PersonDanceRig[] | undefined) ?? [],
       });
     });
 
@@ -1101,10 +1187,10 @@ export class MrtGameEngine {
     });
   }
 
-  private triggerBoboShout(worldPos: THREE.Vector3, subtext: string): void {
+  private triggerBoboShout(worldPos: THREE.Vector3, subtext: string, skipSpeech = false): void {
     this.boboCount++;
     this.shakeIntensity = 0.24;
-    this.audio.playBoboShout();
+    this.audio.playBoboShout(skipSpeech);
     this.emitWorldCallout(worldPos, 'BOBO!', '#ef4444', subtext, 'bobo');
     this.emitHud(true);
   }
@@ -1210,6 +1296,12 @@ export class MrtGameEngine {
       if (bonusParts.length === 0) bonusParts.push('Tight fit +80');
     }
 
+    // Urgency save bonus: rescue a stressed commuter before they storm off
+    if (inst.stress >= 65) {
+      points += 50;
+      bonusParts.push('Just in time +50');
+    }
+
     let bonusLabel = bonusParts.join(' · ');
 
     // Check newly completed full rows across the width of the car (all usable cols in a row filled)
@@ -1297,6 +1389,7 @@ export class MrtGameEngine {
     this.fullRowSet.clear();
     this.tightFits = 0;
     this.boboCount = 0;
+    this.lateCount = 0;
     this.comboStreak = 0;
     this.squeezeCharges = 2;
     this.squeezeCooldown = 0;
@@ -1315,6 +1408,8 @@ export class MrtGameEngine {
     this.refillQueue(true);
     this.rebuildQueueVisuals();
     this.clearGhost();
+    this.audio.stopEndClips();
+    this.audio.startBgMusic();
     this.audio.playArrivalChime();
     this.emitHud(true);
   }
@@ -1383,6 +1478,7 @@ export class MrtGameEngine {
       kind: last.data.instance.kind,
       rotation: 0,
       colorVariant: last.data.instance.colorVariant,
+      stress: 0,
     });
     if (this.queue.length > 4) this.queue.pop();
     this.selectedQueueIndex = 0;
@@ -1456,6 +1552,7 @@ export class MrtGameEngine {
     this.summary = null;
     this.clearGhost();
     this.rebuildTrainForConfig(this.config);
+    this.audio.stopEndClips();
     this.refillQueue(true);
     this.rebuildQueueVisuals();
     this.emitHud(true);
@@ -1488,16 +1585,19 @@ export class MrtGameEngine {
       fullRows: this.fullRowSet.size,
       tightFits: this.tightFits,
       boboCount: this.boboCount,
+      lateCount: this.lateCount,
       timeRemaining: Math.ceil(this.timer),
       rank,
       rankLabel: label,
       closedEarly: this.closedEarly,
     };
 
-    if (rank === 'S' || rank === 'A') {
+    if (isNewBest) {
+      this.audio.playWinClip();
+    } else if (rank === 'C' || fillPercent < 30) {
+      this.audio.playLoseClip();
+    } else if (rank === 'S' || rank === 'A') {
       this.audio.playVictoryFanfare();
-    } else if (rank === 'C') {
-      this.audio.playBoboShout();
     }
     this.phase = 'results';
     this.emitHud(true);
@@ -1632,6 +1732,7 @@ export class MrtGameEngine {
       priorityMatches: this.priorityMatches,
       fullRows: this.fullRowSet.size,
       boboCount: this.boboCount,
+      lateCount: this.lateCount,
       muted: this.audio.isMuted(),
       cameraMode: this.cameraMode,
       hoverStatus: this.hoverStatus,
@@ -1718,6 +1819,43 @@ export class MrtGameEngine {
         this.lastWarningSec = secLeft;
         this.audio.playDoorWarningBeep();
       }
+
+      // Advance waiting passenger stress (faster on harder difficulties and final 15s)
+      const baseRate = this.difficulty === 'hard' ? 4.9 : this.difficulty === 'easy' ? 3.1 : 4.0;
+      const urgencyMult = this.timer <= 15 ? 1.55 : 1.0;
+      let walkedOut = false;
+
+      for (let i = 0; i < this.queue.length; i++) {
+        const inst = this.queue[i];
+        const arch = COMMUTER_ARCHETYPES[inst.kind];
+        const rate = baseRate * (arch.stressRate ?? 1.0) * urgencyMult;
+        inst.stress = Math.min(100, inst.stress + dt * rate);
+
+        if (inst.stress >= 100) {
+          const slotX = -4.2 + i * 2.8;
+          const slotZ = 4.9;
+          this.lateCount++;
+          this.comboStreak = 0;
+          this.score = Math.max(0, this.score - 60);
+          this.timer = Math.max(0.5, this.timer - 1.5);
+          this.spawnParticles(slotX, 1.1, slotZ, 0xef4444, 12);
+          this.spawnParticles(slotX, 1.2, slotZ, 0x94a3b8, 6);
+          this.audio.playLoseClip();
+          this.triggerBoboShout(new THREE.Vector3(slotX, 2.0, slotZ), 'Na-late na! Umalis!', true);
+          this.queue[i] = this.makeCommuterInstance();
+          if (i === this.selectedQueueIndex) {
+            this.rotation = 0;
+            this.clearGhost();
+          }
+          walkedOut = true;
+        }
+      }
+
+      if (walkedOut) {
+        this.rebuildQueueVisuals();
+        this.emitHud(true);
+      }
+
       if (this.timer <= 0) {
         this.closeDoorsNow(false);
       } else {
@@ -1786,11 +1924,130 @@ export class MrtGameEngine {
       }
     }
 
-    // 5. Queue gentle idle bob (selected hovers a bit higher!)
+    // 5. Queue idle / stressed bob, results dance party, shiver, sweat drops, and 3D billboarded stress bar
+    const showBars = this.phase === 'playing' || this.phase === 'arriving';
+    const isDancing = this.phase === 'results';
+    const confettiPalette = [0xfacc15, 0x38bdf8, 0xf43f5e, 0x34d399, 0xa855f7];
+
     this.queueVisuals.forEach((qv, idx) => {
+      const inst = this.queue[idx];
+      const stress = inst ? inst.stress : 0;
       const isSelected = idx === this.selectedQueueIndex && this.phase === 'playing';
-      const bob = Math.sin(this.elapsed * (isSelected ? 5.2 : 2.3) + idx) * (isSelected ? 0.12 : 0.035);
-      qv.group.position.y = PLATFORM_Y + (isSelected ? 0.18 : 0) + bob;
+      const isPanicking = this.phase === 'playing' && stress >= 75;
+      const isHurrying = this.phase === 'playing' && stress >= 45 && stress < 75;
+
+      if (isDancing) {
+        const beat = this.elapsed * 9.6 + idx * 0.9;
+        const hop = Math.abs(Math.sin(beat)) * (idx % 2 === 0 ? 0.32 : 0.24);
+        const swayX = Math.sin(beat * 0.5) * (idx === 2 ? 0.2 : 0.12);
+        const tiltZ = Math.sin(beat * 0.5) * 0.14;
+        const twistY = Math.sin(beat * 0.5) * (idx === 1 ? 0.42 : 0.26);
+        const squash = Math.sin(beat * 2) * 0.08;
+
+        qv.group.position.x = qv.baseX + swayX;
+        qv.group.position.y = PLATFORM_Y + hop;
+        qv.group.position.z = qv.baseZ;
+        qv.group.rotation.set(0, twistY, tiltZ);
+        qv.group.scale.set(
+          qv.baseScale * (1 + squash * 0.55),
+          qv.baseScale * (1 - squash),
+          qv.baseScale * (1 + squash * 0.55)
+        );
+
+        qv.danceRigs.forEach((rig, pIdx) => {
+          const phase = beat + pIdx * 0.7;
+          const style = (idx + pIdx) % 4;
+          rig.person.rotation.y = rig.baseRotY + Math.sin(phase * 0.5) * 0.35;
+          rig.head.rotation.z = Math.sin(phase) * 0.22;
+          rig.head.rotation.x = Math.sin(phase * 2) * 0.14;
+
+          if (style === 0) {
+            // Hands-up bounce
+            rig.leftArm.rotation.x = -2.6 + Math.sin(phase * 1.5) * 0.38;
+            rig.rightArm.rotation.x = -2.6 - Math.sin(phase * 1.5) * 0.38;
+            rig.leftArm.rotation.z = 0.28 + Math.sin(phase) * 0.18;
+            rig.rightArm.rotation.z = -0.28 - Math.sin(phase) * 0.18;
+          } else if (style === 1) {
+            // Disco alternating pump
+            rig.leftArm.rotation.x = -1.4 - Math.sin(phase) * 1.3;
+            rig.rightArm.rotation.x = -1.4 + Math.sin(phase) * 1.3;
+            rig.leftArm.rotation.z = 0.35;
+            rig.rightArm.rotation.z = -0.35;
+          } else if (style === 2) {
+            // Cheeky Budots wing wave
+            rig.leftArm.rotation.x = -0.75 + Math.sin(phase * 2) * 0.45;
+            rig.rightArm.rotation.x = -0.75 - Math.sin(phase * 2) * 0.45;
+            rig.leftArm.rotation.z = 0.7 + Math.sin(phase * 2) * 0.42;
+            rig.rightArm.rotation.z = -0.7 - Math.sin(phase * 2) * 0.42;
+          } else {
+            // Wide jazz-hands jump wave
+            rig.leftArm.rotation.x = -2.2 + Math.cos(phase) * 0.55;
+            rig.rightArm.rotation.x = -2.2 + Math.cos(phase) * 0.55;
+            rig.leftArm.rotation.z = 0.55 + Math.sin(phase) * 0.35;
+            rig.rightArm.rotation.z = -0.55 - Math.sin(phase) * 0.35;
+          }
+        });
+
+        // Celebratory confetti bursts around the dancing NPC pads
+        qv.sweatTimer -= dt;
+        if (qv.sweatTimer <= 0) {
+          qv.sweatTimer = 0.45 + Math.random() * 0.4;
+          const color = confettiPalette[(Math.floor(this.elapsed * 3) + idx) % confettiPalette.length];
+          this.spawnParticles(qv.slotX, 1.35, qv.slotZ, color, 4);
+        }
+      } else {
+        const bobFreq = isPanicking ? 11.5 : isHurrying ? 6.8 : isSelected ? 5.2 : 2.3;
+        const bobAmp = isPanicking ? 0.14 : isSelected ? 0.12 : isHurrying ? 0.075 : 0.035;
+        const bob = Math.sin(this.elapsed * bobFreq + idx * 1.1) * bobAmp;
+        const shiverX = isPanicking ? Math.sin(this.elapsed * 26 + idx * 1.7) * 0.065 : 0;
+
+        qv.group.position.x = qv.baseX + shiverX;
+        qv.group.position.y = PLATFORM_Y + (isSelected ? 0.18 : 0) + Math.abs(bob) * (isPanicking ? 1.1 : 0.4) + (isPanicking ? 0 : bob);
+        qv.group.position.z = qv.baseZ;
+        qv.group.rotation.set(0, 0, 0);
+        qv.group.scale.setScalar(qv.baseScale);
+
+        qv.danceRigs.forEach((rig) => {
+          rig.person.rotation.y = rig.baseRotY;
+          rig.leftArm.rotation.set(0, 0, 0);
+          rig.rightArm.rotation.set(0, 0, 0);
+          rig.head.rotation.set(0, 0, 0);
+        });
+
+        // Sweat-drop particles when commuter is close to walking out
+        if (isPanicking) {
+          qv.sweatTimer -= dt;
+          if (qv.sweatTimer <= 0) {
+            qv.sweatTimer = stress >= 88 ? 0.38 : 0.68;
+            this.spawnParticles(qv.slotX, 1.55, qv.slotZ, 0xbae6fd, 2);
+          }
+        }
+      }
+
+      // Sync floating 3D stress bar
+      qv.stressBarGroup.visible = showBars;
+      if (showBars) {
+        const barShakeX = isPanicking ? Math.sin(this.elapsed * 30 + idx) * 0.035 : 0;
+        qv.stressBarGroup.position.set(
+          qv.slotX + barShakeX,
+          qv.baseBarY + (isSelected ? 0.16 : 0) + Math.sin(this.elapsed * 3 + idx) * 0.025,
+          qv.slotZ
+        );
+        qv.stressBarGroup.lookAt(this.camera.position);
+
+        const frac = Math.max(0.03, Math.min(1, stress / 100));
+        qv.stressFill.scale.x = frac;
+        qv.stressFill.position.x = -(1.44 * (1 - frac)) / 2;
+
+        if (stress >= 75) {
+          const pulseRed = Math.floor(this.elapsed * 8 + idx) % 2 === 0;
+          qv.stressFillMat.color.setHex(pulseRed ? 0xef4444 : 0xf97316);
+        } else if (stress >= 45) {
+          qv.stressFillMat.color.setHex(0xf59e0b);
+        } else {
+          qv.stressFillMat.color.setHex(0x10b981);
+        }
+      }
     });
 
     // 6. Particles
@@ -1861,8 +2118,14 @@ export class MrtGameEngine {
     canvas.removeEventListener('contextmenu', this.handleContextMenuBound);
     canvas.removeEventListener('webglcontextlost', this.handleContextLostBound);
 
+    this.audio.dispose();
     this.textures.dispose();
     this.particleGeo.dispose();
+    this.stressBorderGeo.dispose();
+    this.stressTrackGeo.dispose();
+    this.stressFillGeo.dispose();
+    this.stressBorderMat.dispose();
+    this.stressTrackMat.dispose();
     this.renderer.dispose();
     if (canvas.parentElement === this.container) {
       this.container.removeChild(canvas);

@@ -24,6 +24,14 @@ const PANTS_COLORS = [0x1e293b, 0x334155, 0x1e3a5f, 0x3f3f46, 0x44403c];
 const HAIR_COLORS = [0x1c1917, 0x292524, 0x0f172a, 0x451a03];
 const ALT_SHIRTS = [0x2563eb, 0x059669, 0xe11d48, 0x7c3aed, 0x0891b2, 0xd97706, 0xf43f5e];
 
+export interface PersonDanceRig {
+  person: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  head: THREE.Group;
+  baseRotY: number;
+}
+
 export interface TrainRig {
   group: THREE.Group;
   doorLeaves: Array<{ mesh: THREE.Mesh; openX: number; closedX: number }>;
@@ -123,26 +131,46 @@ function buildVoxelPerson(
     person.add(makeBox(0.08, 0.26, 0.03, accentMat, 0, 0.8, 0.13, false, false));
   }
 
-  // Arms
-  person.add(makeBox(0.15, 0.42, 0.18, options.isStudent ? shirtMat : shirtMat, -0.29, 0.74, 0, cast, true));
-  person.add(makeBox(0.15, 0.42, 0.18, shirtMat, 0.29, 0.74, 0, cast, true));
-  // Hands
-  person.add(makeBox(0.13, 0.1, 0.14, skinMat, -0.29, 0.5, 0, false, false));
-  person.add(makeBox(0.13, 0.1, 0.14, skinMat, 0.29, 0.5, 0, false, false));
+  // Articulated Arms (shoulder pivots at y=0.93 so hands swing cleanly when dancing)
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.29, 0.93, 0);
+  leftArmPivot.add(makeBox(0.15, 0.42, 0.18, shirtMat, 0, -0.19, 0, cast, true));
+  leftArmPivot.add(makeBox(0.13, 0.1, 0.14, skinMat, 0, -0.43, 0, false, false));
+  if (options.hasBriefcase) {
+    const caseMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.5, metalness: 0.2, ...(options.ghostMode ? { transparent: true, opacity: 0.62, depthWrite: false } : {}) });
+    leftArmPivot.add(makeBox(0.12, 0.24, 0.3, caseMat, -0.05, -0.57, 0.04, cast, true));
+  }
+  person.add(leftArmPivot);
 
-  // Head (y: 0.98 -> 1.40) — multi-material so front (+Z) shows pixel face
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.29, 0.93, 0);
+  rightArmPivot.add(makeBox(0.15, 0.42, 0.18, shirtMat, 0, -0.19, 0, cast, true));
+  rightArmPivot.add(makeBox(0.13, 0.1, 0.14, skinMat, 0, -0.43, 0, false, false));
+  if (options.isGuard) {
+    // Handheld metal detector wand
+    rightArmPivot.add(makeBox(0.08, 0.42, 0.08, new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.3 }), 0.05, -0.28, 0.22, cast, true));
+    rightArmPivot.add(makeBox(0.12, 0.1, 0.16, new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.5 }), 0.05, -0.07, 0.26, false, false));
+  }
+  if (options.hasCoffee) {
+    rightArmPivot.add(makeBox(0.1, 0.14, 0.1, new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }), 0.01, -0.37, 0.12, false, false));
+  }
+  person.add(rightArmPivot);
+
+  // Articulated Head Pivot (y: 0.98 -> 1.40) — multi-material so front (+Z) shows pixel face
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.98, 0);
   const headGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
   const headMaterials = [skinMat, skinMat, hairMat, skinMat, faceMat, hairMat];
   const head = new THREE.Mesh(headGeo, headMaterials);
-  head.position.set(0, 1.19, 0);
+  head.position.set(0, 0.21, 0);
   head.castShadow = cast;
   head.receiveShadow = true;
-  person.add(head);
+  headPivot.add(head);
 
   // Hair cap / bun / hard hat
   if (options.isLola) {
     // Silver bun + glasses rim + priority gold pin glow
-    person.add(makeBox(0.22, 0.2, 0.16, hairMat, 0, 1.24, -0.26, cast, true));
+    headPivot.add(makeBox(0.22, 0.2, 0.16, hairMat, 0, 0.26, -0.26, cast, true));
     // Woven bayong basket held on right side
     if (options.hasBayong) {
       const bayMat = options.ghostMode
@@ -161,38 +189,35 @@ function buildVoxelPerson(
     }
   } else if (options.isWorker) {
     const hatMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.15, ...(options.ghostMode ? { transparent: true, opacity: 0.62, depthWrite: false } : {}) });
-    person.add(makeBox(0.48, 0.14, 0.48, hatMat, 0, 1.42, 0, cast, true));
-    person.add(makeBox(0.44, 0.05, 0.58, hatMat, 0, 1.37, 0.04, cast, true));
+    headPivot.add(makeBox(0.48, 0.14, 0.48, hatMat, 0, 0.44, 0, cast, true));
+    headPivot.add(makeBox(0.44, 0.05, 0.58, hatMat, 0, 0.39, 0.04, cast, true));
   } else if (options.isNurse) {
     const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, ...(options.ghostMode ? { transparent: true, opacity: 0.62, depthWrite: false } : {}) });
-    person.add(makeBox(0.44, 0.12, 0.32, capMat, 0, 1.43, -0.02, cast, true));
+    headPivot.add(makeBox(0.44, 0.12, 0.32, capMat, 0, 0.45, -0.02, cast, true));
     // Crisp red cross pixel mark on front of nurse cap
-    person.add(makeBox(0.14, 0.05, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444 }), 0, 1.43, 0.15, false, false));
-    person.add(makeBox(0.05, 0.11, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444 }), 0, 1.43, 0.15, false, false));
+    headPivot.add(makeBox(0.14, 0.05, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444 }), 0, 0.45, 0.15, false, false));
+    headPivot.add(makeBox(0.05, 0.11, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444 }), 0, 0.45, 0.15, false, false));
   } else if (options.isGuard) {
     const guardCap = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.4 });
-    person.add(makeBox(0.48, 0.14, 0.48, guardCap, 0, 1.42, 0, cast, true));
-    person.add(makeBox(0.42, 0.06, 0.24, new THREE.MeshStandardMaterial({ color: 0x0f172a }), 0, 1.37, 0.26, false, false));
-    // Handheld metal detector wand
-    person.add(makeBox(0.08, 0.42, 0.08, new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.3 }), 0.34, 0.65, 0.22, cast, true));
-    person.add(makeBox(0.12, 0.1, 0.16, new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.5 }), 0.34, 0.86, 0.26, false, false));
+    headPivot.add(makeBox(0.48, 0.14, 0.48, guardCap, 0, 0.44, 0, cast, true));
+    headPivot.add(makeBox(0.42, 0.06, 0.24, new THREE.MeshStandardMaterial({ color: 0x0f172a }), 0, 0.39, 0.26, false, false));
   } else {
-    person.add(makeBox(0.46, 0.1, 0.46, hairMat, 0, 1.41, 0, cast, true));
+    headPivot.add(makeBox(0.46, 0.1, 0.46, hairMat, 0, 0.43, 0, cast, true));
   }
 
   if (options.isCourier) {
     const capMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5 });
-    person.add(makeBox(0.46, 0.1, 0.5, capMat, 0, 1.4, 0.05, cast, true));
+    headPivot.add(makeBox(0.46, 0.1, 0.5, capMat, 0, 0.42, 0.05, cast, true));
   }
 
-  if (options.hasBriefcase) {
-    const caseMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.5, metalness: 0.2, ...(options.ghostMode ? { transparent: true, opacity: 0.62, depthWrite: false } : {}) });
-    person.add(makeBox(0.12, 0.24, 0.3, caseMat, -0.34, 0.36, 0.04, cast, true));
-  }
-
-  if (options.hasCoffee) {
-    person.add(makeBox(0.1, 0.14, 0.1, new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }), 0.3, 0.56, 0.12, false, false));
-  }
+  person.add(headPivot);
+  person.userData.danceRig = {
+    person,
+    leftArm: leftArmPivot,
+    rightArm: rightArmPivot,
+    head: headPivot,
+    baseRotY: 0,
+  } satisfies PersonDanceRig;
 
   // Rotate slightly? No, default faces +Z (toward camera/door), caller rotates whole group as desired
   return person;
@@ -264,6 +289,7 @@ export function buildCommuterGroupMesh(
   const arch = COMMUTER_ARCHETYPES[instance.kind];
   const rotated = getRotatedCells(arch.cells, instance.rotation);
   const root = new THREE.Group();
+  const danceRigs: PersonDanceRig[] = [];
 
   // Subtle base pad on real placed commuters for crisp voxel grid readability
   const baseColor = arch.isPriority ? 0xfacc15 : arch.shirtColor;
@@ -300,6 +326,11 @@ export function buildCommuterGroupMesh(
     // Face toward platform/camera lightly varied for personality
     if (!ghostMode && (role === 'person' || role === 'personAlt')) {
       part.rotation.y = (i % 2 === 0 ? 0.1 : -0.1) + ((instance.colorVariant % 3) - 1) * 0.08;
+      const rig = part.userData.danceRig as PersonDanceRig | undefined;
+      if (rig) {
+        rig.baseRotY = part.rotation.y;
+        danceRigs.push(rig);
+      }
     }
     root.add(part);
 
@@ -319,6 +350,7 @@ export function buildCommuterGroupMesh(
     }
   });
 
+  root.userData.danceRigs = danceRigs;
   return root;
 }
 
@@ -334,15 +366,27 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
   const halfWid = trainWid / 2;
 
   const group = new THREE.Group();
-  const steelMat = new THREE.MeshStandardMaterial({
-    map: textures.trainSteel,
-    roughness: 0.34,
-    metalness: 0.62,
+  // Authentic MRT-3 Blue / Red / White Livery Palette (matching reference photo)
+  const bodyBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x005cb8,
+    roughness: 0.26,
+    metalness: 0.24,
   });
-  const blueMat = new THREE.MeshStandardMaterial({
-    color: 0x1d4ed8,
+  const bodyWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.38,
+    metalness: 0.08,
+  });
+  const stripeRedMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    roughness: 0.32,
+    metalness: 0.12,
+  });
+  const roofSilverMat = new THREE.MeshStandardMaterial({
+    map: textures.trainSteel,
+    color: 0xdbeafe,
     roughness: 0.36,
-    metalness: 0.28,
+    metalness: 0.58,
   });
   const yellowMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
@@ -352,14 +396,44 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
   const darkMetal = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.55,
-    metalness: 0.5,
+    metalness: 0.48,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
+  const frameDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x1f2937,
+    roughness: 0.4,
+    metalness: 0.55,
+  });
+  const silverRailMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const benchBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x1d4ed8,
+    roughness: 0.46,
+    metalness: 0.1,
+  });
+  const backGlassMat = new THREE.MeshStandardMaterial({
     map: textures.windowGlass,
     roughness: 0.12,
-    metalness: 0.1,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.72,
+  });
+  // Ultra-clear front glass so interior grid tiles & commuters stay completely readable during play
+  const frontGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    roughness: 0.08,
+    metalness: 0.16,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
+  const interiorLightMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 1.25,
+    roughness: 0.2,
   });
 
   // Underbody chassis skirt
@@ -420,57 +494,119 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
     polePositions.push({ col, row });
     const px = gridToLocalX(row, rows);
     const pz = gridToLocalZ(col, cols);
-    // Floor warning base
     const base = makeBox(0.56, 0.07, 0.56, darkMetal, px, 0.035, pz, true, true);
     group.add(base);
     const ring = makeBox(0.64, 0.04, 0.64, yellowMat, px, 0.02, pz, false, true);
     group.add(ring);
-    // Vertical yellow MRT handrail pole
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 2.05, 8), yellowMat);
     pole.position.set(px, 1.05, pz);
     pole.castShadow = true;
     group.add(pole);
-    // Small top collar
     group.add(makeBox(0.24, 0.12, 0.24, darkMetal, px, 2.06, pz, false, false));
   }
 
-  // Back wall (-Z side, full height with windows & MRT-3 stripes)
+  // Helper for curved stainless-steel doorway divider rails (matching the photo!)
+  const addCurvedDoorRail = (x: number, zEdge: number, inwardDir: number) => {
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(x, 0.04, zEdge + inwardDir * 0.04),
+      new THREE.Vector3(x, 0.56, zEdge + inwardDir * 0.42),
+      new THREE.Vector3(x, 0.96, zEdge + inwardDir * 0.08)
+    );
+    const railGeo = new THREE.TubeGeometry(curve, 12, 0.035, 8, false);
+    const railMesh = new THREE.Mesh(railGeo, silverRailMat);
+    railMesh.castShadow = true;
+    group.add(railMesh);
+    // Vertical anchor stanchion connecting down to floor
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.96, 8), silverRailMat);
+    post.position.set(x, 0.48, zEdge + inwardDir * 0.05);
+    group.add(post);
+  };
+
+  // Back wall (-Z side): Photo-accurate Blue / Red / White livery + wide multi-pane dark-framed windows
   const backZ = -halfWid + 0.1;
-  group.add(makeBox(trainLen, 0.85, 0.22, steelMat, 0, 0.42, backZ, true, true));
-  // Blue/Yellow exterior accent stripes visible on back lip
-  group.add(makeBox(trainLen + 0.02, 0.18, 0.26, blueMat, 0, 0.72, backZ - 0.02, false, false));
-  group.add(makeBox(trainLen + 0.02, 0.12, 0.26, yellowMat, 0, 0.54, backZ - 0.02, false, false));
-  // Overhead window band & rail pillars along back wall
-  const numBays = Math.max(3, Math.floor(rows / 2));
-  const baySpan = (rows * CELL_SIZE) / numBays;
-  for (let i = 0; i <= numBays; i++) {
-    const px = -((rows * CELL_SIZE) / 2) + i * baySpan;
-    group.add(makeBox(0.24, 1.32, 0.22, steelMat, px, 1.48, backZ, true, true));
+  // Dark charcoal skirt rim (y: 0 -> 0.10)
+  group.add(makeBox(trainLen, 0.1, 0.22, darkMetal, 0, 0.05, backZ, true, true));
+  // Clean white lower hull (y: 0.10 -> 0.58)
+  group.add(makeBox(trainLen, 0.48, 0.22, bodyWhiteMat, 0, 0.34, backZ, true, true));
+  // Vibrant red waist pinstripe (y: 0.58 -> 0.72)
+  group.add(makeBox(trainLen + 0.02, 0.14, 0.24, stripeRedMat, 0, 0.65, backZ - 0.01, false, false));
+  // Royal blue window sill belt (y: 0.72 -> 0.84)
+  group.add(makeBox(trainLen, 0.12, 0.22, bodyBlueMat, 0, 0.78, backZ, true, true));
+
+  // Window pillars (royal blue exterior wraps) & dark multi-pane frames
+  for (let r = 0; r < rows; r++) {
+    const rx = gridToLocalX(r, rows);
+    const isDoor = doorRowSet.has(r);
+    if (!isDoor) {
+      // Wide dark window frame with upper horizontal transom bar & glass
+      group.add(makeBox(CELL_SIZE, 0.08, 0.24, frameDarkMat, rx, 0.86, backZ, false, false)); // bottom frame
+      group.add(makeBox(CELL_SIZE, 0.08, 0.24, frameDarkMat, rx, 1.84, backZ, false, false)); // top frame
+      group.add(makeBox(CELL_SIZE, 0.055, 0.2, frameDarkMat, rx, 1.54, backZ, false, false)); // upper transom bar
+      group.add(makeBox(0.06, 0.98, 0.2, frameDarkMat, rx - 0.47, 1.35, backZ, false, false)); // left mullion
+      group.add(makeBox(0.06, 0.98, 0.2, frameDarkMat, rx + 0.47, 1.35, backZ, false, false)); // right mullion
+      group.add(makeBox(CELL_SIZE - 0.08, 0.94, 0.07, backGlassMat, rx, 1.35, backZ, false, false));
+
+      // Interior blue longitudinal bench cushion & backrest tucked slim against back wall
+      const seatZ = backZ + 0.2;
+      group.add(makeBox(CELL_SIZE - 0.06, 0.1, 0.24, benchBlueMat, rx, 0.34, seatZ, true, true)); // seat cushion
+      group.add(makeBox(CELL_SIZE - 0.06, 0.32, 0.08, benchBlueMat, rx, 0.54, backZ + 0.12, false, true)); // backrest
+      group.add(makeBox(CELL_SIZE - 0.18, 0.24, 0.18, darkMetal, rx, 0.17, backZ + 0.16, false, true)); // bench under-base
+    } else {
+      // Closed opposite-side white/blue/red door panel silhouette along back wall for authenticity
+      group.add(makeBox(CELL_SIZE - 0.06, 1.0, 0.18, bodyBlueMat, rx, 1.34, backZ - 0.01, false, false));
+      group.add(makeBox(CELL_SIZE - 0.02, 1.04, 0.06, bodyWhiteMat, rx, 1.34, backZ + 0.07, false, false));
+      group.add(makeBox(0.46, 0.72, 0.22, frameDarkMat, rx, 1.36, backZ, false, false));
+      group.add(makeBox(0.36, 0.62, 0.24, backGlassMat, rx, 1.36, backZ, false, false));
+    }
   }
-  group.add(makeBox(rows * CELL_SIZE, 0.92, 0.08, glassMat, 0, 1.36, backZ, false, false));
-  // Back top header beam & overhead route strip
-  group.add(makeBox(trainLen, 0.34, 0.34, steelMat, 0, 2.06, backZ + 0.04, true, true));
+
+  // Curved brushed-silver handrail dividers next to doorways on the back wall bench ends
+  for (let r = 0; r < rows; r++) {
+    if (!doorRowSet.has(r)) continue;
+    const rx = gridToLocalX(r, rows);
+    if (r > 0 && !doorRowSet.has(r - 1)) {
+      addCurvedDoorRail(rx - 0.48, backZ + 0.12, 1);
+    }
+    if (r < rows - 1 && !doorRowSet.has(r + 1)) {
+      addCurvedDoorRail(rx + 0.48, backZ + 0.12, 1);
+    }
+  }
+
+  // Royal blue upper header beam + warm glowing fluorescent interior strip + route sign
+  group.add(makeBox(trainLen, 0.34, 0.28, bodyBlueMat, 0, 2.04, backZ + 0.02, true, true));
+  group.add(makeBox(trainLen, 0.08, 0.32, roofSilverMat, 0, 2.24, backZ + 0.03, false, false));
+  // Interior warm white fluorescent ceiling tube echoing the photo's lit train interior
+  group.add(makeBox(rows * CELL_SIZE - 0.6, 0.06, 0.12, interiorLightMat, 0, 1.98, backZ + 0.22, false, false));
   const destSign = textures.makeDestinationSign('NORTH AVE ▸ TAFT');
   const stripMat = new THREE.MeshStandardMaterial({ map: destSign, roughness: 0.4 });
-  group.add(makeBox(3.4, 0.24, 0.06, stripMat, 0, 2.04, backZ + 0.22, false, false));
-  // Subtle interior bench backrest rail along back wall
-  group.add(makeBox(rows * CELL_SIZE - 0.2, 0.08, 0.14, blueMat, 0, 0.9, backZ + 0.14, false, false));
+  group.add(makeBox(3.4, 0.24, 0.06, stripMat, 0, 2.06, backZ + 0.19, false, false));
 
-  // Front & Rear Cabs (-X tail cab, +X lead nose cab)
+  // Front & Rear Cabs (-X tail cab, +X lead nose cab) matching Blue / Red / White livery
   for (const dir of [-1, 1]) {
-    const cabX = dir * (rows * CELL_SIZE / 2 + 0.62);
-    // Cab base hull
-    group.add(makeBox(1.2, 2.24, trainWid, steelMat, cabX, 1.12, 0, true, true));
-    // Classic MRT-3 blue/yellow nose bands
-    group.add(makeBox(1.24, 0.34, trainWid + 0.04, blueMat, cabX + dir * 0.02, 0.72, 0, false, false));
-    group.add(makeBox(1.24, 0.2, trainWid + 0.04, yellowMat, cabX + dir * 0.02, 0.46, 0, false, false));
-    // Stepped cab roof cap with AC unit
-    group.add(makeBox(1.28, 0.26, trainWid + 0.06, steelMat, cabX, 2.34, 0, true, true));
-    group.add(makeBox(0.75, 0.22, 1.8, darkMetal, cabX - dir * 0.06, 2.58, 0, true, true));
+    const cabX = dir * ((rows * CELL_SIZE) / 2 + 0.62);
+    // Dark charcoal skirt rim
+    group.add(makeBox(1.22, 0.12, trainWid + 0.02, darkMetal, cabX, 0.06, 0, true, true));
+    // Clean white lower cab hull
+    group.add(makeBox(1.2, 0.5, trainWid, bodyWhiteMat, cabX, 0.35, 0, true, true));
+    // Vibrant red waist pinstripe wrapping cab front & sides
+    group.add(makeBox(1.24, 0.14, trainWid + 0.04, stripeRedMat, cabX + dir * 0.02, 0.66, 0, false, false));
+    // Glossy royal blue upper cab hull
+    group.add(makeBox(1.2, 1.5, trainWid, bodyBlueMat, cabX, 1.48, 0, true, true));
+    // Silver roof cap with dark AC pod
+    group.add(makeBox(1.28, 0.22, trainWid + 0.06, roofSilverMat, cabX, 2.34, 0, true, true));
+    group.add(makeBox(0.75, 0.22, 1.8, darkMetal, cabX - dir * 0.06, 2.56, 0, true, true));
+
+    // Side cab window matching the multi-pane dark frame
+    group.add(makeBox(0.72, 0.92, trainWid + 0.04, frameDarkMat, cabX, 1.38, 0, false, false));
+    group.add(makeBox(0.58, 0.78, trainWid + 0.06, backGlassMat, cabX, 1.38, 0, false, false));
+
     // Windshield on outer end
     const noseX = cabX + dir * 0.62;
-    group.add(makeBox(0.08, 0.78, trainWid - 0.9, darkMetal, noseX, 1.48, 0, false, false));
-    group.add(makeBox(0.1, 0.62, trainWid - 1.06, glassMat, noseX + dir * 0.01, 1.48, 0, false, false));
+    group.add(makeBox(0.08, 0.92, trainWid - 0.76, frameDarkMat, noseX, 1.46, 0, false, false));
+    group.add(makeBox(0.1, 0.76, trainWid - 0.92, backGlassMat, noseX + dir * 0.01, 1.46, 0, false, false));
+    // White nose trim frame around windshield bottom
+    group.add(makeBox(0.09, 0.08, trainWid - 0.6, bodyWhiteMat, noseX + dir * 0.01, 0.98, 0, false, false));
+
     // Headlights (warm cream at +X front, red taillights at -X rear)
     const lampColor = dir === 1 ? 0xfef08a : 0xef4444;
     const lampMat = new THREE.MeshStandardMaterial({
@@ -479,16 +615,17 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
       emissiveIntensity: 1.5,
       roughness: 0.2,
     });
-    group.add(makeBox(0.1, 0.18, 0.42, lampMat, noseX + dir * 0.02, 0.32, -1.1, false, false));
-    group.add(makeBox(0.1, 0.18, 0.42, lampMat, noseX + dir * 0.02, 0.32, 1.1, false, false));
+    group.add(makeBox(0.1, 0.18, 0.42, lampMat, noseX + dir * 0.02, 0.34, -1.1, false, false));
+    group.add(makeBox(0.1, 0.18, 0.42, lampMat, noseX + dir * 0.02, 0.34, 1.1, false, false));
     // Destination LED header above windshield
     const headTex = textures.makeDestinationSign(dir === 1 ? 'AYALA' : 'MRT-3');
-    group.add(makeBox(0.08, 0.22, 1.4, new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.3 }), noseX + dir * 0.02, 2.02, 0, false, false));
+    group.add(makeBox(0.08, 0.22, 1.4, new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.3 }), noseX + dir * 0.02, 2.04, 0, false, false));
     // Bumper bar
     group.add(makeBox(0.24, 0.26, trainWid - 0.2, darkMetal, noseX + dir * 0.08, -0.22, 0, true, true));
   }
 
-  // Front Platform-Facing Wall (+Z side): Cutaway low mullions + Animated Sliding Doors!
+  // Front Platform-Facing Wall (+Z side):
+  // Taller dark-framed multi-pane clear windows matching the photo + plug-sliding BLUE doors with WHITE trim & RED stripe!
   const frontZ = halfWid - 0.1;
   const doorLeaves: TrainRig['doorLeaves'] = [];
   const beaconLights: THREE.Mesh[] = [];
@@ -497,43 +634,73 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
     const rx = gridToLocalX(r, rows);
     const isDoor = doorRowSet.has(r);
     if (!isDoor) {
-      // Low cutaway side sill so interior stays 100% readable!
-      group.add(makeBox(CELL_SIZE, 0.42, 0.18, steelMat, rx, 0.21, frontZ, true, true));
-      group.add(makeBox(CELL_SIZE + 0.01, 0.14, 0.2, blueMat, rx, 0.42, frontZ, false, false));
-      group.add(makeBox(CELL_SIZE + 0.01, 0.09, 0.2, yellowMat, rx, 0.24, frontZ, false, false));
+      // Lower skirt + crisp white body + bright red waist stripe + blue sill belt
+      group.add(makeBox(CELL_SIZE, 0.1, 0.18, darkMetal, rx, 0.05, frontZ, true, true));
+      group.add(makeBox(CELL_SIZE, 0.46, 0.18, bodyWhiteMat, rx, 0.33, frontZ, true, true));
+      group.add(makeBox(CELL_SIZE + 0.01, 0.14, 0.2, stripeRedMat, rx, 0.63, frontZ, false, false));
+      group.add(makeBox(CELL_SIZE, 0.12, 0.18, bodyBlueMat, rx, 0.76, frontZ, true, true));
+
+      // Taller multi-pane dark-framed clear window (y: 0.82 -> 1.72)
+      group.add(makeBox(CELL_SIZE, 0.065, 0.2, frameDarkMat, rx, 0.85, frontZ, false, false)); // bottom frame
+      group.add(makeBox(CELL_SIZE, 0.065, 0.2, frameDarkMat, rx, 1.7, frontZ, false, false)); // top frame
+      group.add(makeBox(CELL_SIZE, 0.05, 0.18, frameDarkMat, rx, 1.44, frontZ, false, false)); // upper transom bar
+      // Only add side mullions at bay edges or thin center divider for crisp window look
+      const isLeftEdge = r === 0 || doorRowSet.has(r - 1);
+      const isRightEdge = r === rows - 1 || doorRowSet.has(r + 1);
+      group.add(makeBox(isLeftEdge ? 0.09 : 0.045, 0.9, 0.19, frameDarkMat, rx - 0.47, 1.28, frontZ, false, false));
+      group.add(makeBox(isRightEdge ? 0.09 : 0.045, 0.9, 0.19, frameDarkMat, rx + 0.47, 1.28, frontZ, false, false));
+
+      const glassPane = makeBox(CELL_SIZE - 0.08, 0.84, 0.04, frontGlassMat, rx, 1.27, frontZ, false, false);
+      glassPane.renderOrder = 2;
+      group.add(glassPane);
+
+      // Upper royal blue valance header framing the top of the tall window
+      group.add(makeBox(CELL_SIZE, 0.24, 0.18, bodyBlueMat, rx, 1.85, frontZ, true, true));
+      // Curved silver doorway wing guard tucked subtly inside edge beside doorways
+      if (isLeftEdge && r > 0 && doorRowSet.has(r - 1)) {
+        addCurvedDoorRail(rx - 0.46, frontZ - 0.12, -1);
+      }
+      if (isRightEdge && r < rows - 1 && doorRowSet.has(r + 1)) {
+        addCurvedDoorRail(rx + 0.46, frontZ - 0.12, -1);
+      }
     } else {
       // Door threshold sill
-      group.add(makeBox(CELL_SIZE, 0.05, 0.22, yellowMat, rx, 0.025, frontZ, false, true));
-      // Sliding door leaf (retracted outward when open, slides shut to rx when closing)
-      const isPairLeft = !doorRowSet.has(r - 1) || (r > 0 && (r % 2 === 1 && doorRowSet.has(r + 1)));
+      group.add(makeBox(CELL_SIZE, 0.05, 0.24, yellowMat, rx, 0.025, frontZ, false, true));
+      // Subtle upper blue door track beam
+      group.add(makeBox(CELL_SIZE, 0.18, 0.2, bodyBlueMat, rx, 1.9, frontZ, true, true));
+      group.add(makeBox(CELL_SIZE, 0.05, 0.26, darkMetal, rx, 1.84, frontZ + 0.05, false, false));
+
+      // Plug-sliding door leaf (mounted proud at frontZ + 0.11 so it slides cleanly outside the window wall!)
+      const isPairLeft = !doorRowSet.has(r - 1) || (r > 0 && r % 2 === 1 && doorRowSet.has(r + 1));
       const slideDir = isPairLeft ? -1 : 1;
-      // Classic Iconic BLUE MRT-3 Sliding Door Leaf!
-      const doorMat = new THREE.MeshStandardMaterial({
-        color: 0x1d4ed8,
-        roughness: 0.28,
-        metalness: 0.42,
-      });
-      const doorTrimMat = new THREE.MeshStandardMaterial({
-        color: 0x1e3a8a,
-        roughness: 0.35,
-        metalness: 0.5,
-      });
-      const leaf = makeBox(CELL_SIZE - 0.04, 1.46, 0.11, doorMat, rx + slideDir * 0.92, 0.75, frontZ, true, true);
-      // Darker blue outer border + bold yellow MRT safety stripe + sky glass window
-      leaf.add(makeBox(CELL_SIZE - 0.02, 0.14, 0.13, doorTrimMat, 0, -0.66, 0, false, false));
-      leaf.add(makeBox(CELL_SIZE - 0.02, 0.16, 0.13, yellowMat, 0, -0.34, 0, false, false));
-      leaf.add(makeBox(CELL_SIZE - 0.02, 0.1, 0.13, doorTrimMat, 0, 0.68, 0, false, false));
-      leaf.add(makeBox(0.58, 0.56, 0.13, glassMat, 0, 0.22, 0, false, false));
-      // Vertical rubber door seal strip on inner meeting edge
-      leaf.add(makeBox(0.08, 1.46, 0.13, darkMetal, -slideDir * 0.44, 0, 0, false, false));
+      const leafW = CELL_SIZE - 0.04;
+      const leafH = 1.76;
+
+      // Primary royal blue door slab
+      const leaf = makeBox(leafW, leafH, 0.09, bodyBlueMat, rx + slideDir * 0.96, 0.91, frontZ + 0.11, true, true);
+      // Crisp white outer trim framing left/right/top/bottom of the blue door
+      leaf.add(makeBox(leafW + 0.01, 0.09, 0.105, bodyWhiteMat, 0, leafH / 2 - 0.045, 0, false, false));
+      leaf.add(makeBox(leafW + 0.01, 0.11, 0.105, bodyWhiteMat, 0, -leafH / 2 + 0.055, 0, false, false));
+      leaf.add(makeBox(0.085, leafH, 0.105, bodyWhiteMat, -leafW / 2 + 0.04, 0, 0, false, false));
+      leaf.add(makeBox(0.085, leafH, 0.105, bodyWhiteMat, leafW / 2 - 0.04, 0, 0, false, false));
+      // Bold signal red horizontal waist stripe aligned to train body stripe (world y ~ 0.63 -> local y ~ -0.28)
+      leaf.add(makeBox(leafW + 0.01, 0.14, 0.115, stripeRedMat, 0, -0.28, 0, false, false));
+      // Tall dark-framed vertical door window pane matching the reference photo silhouette
+      leaf.add(makeBox(0.46, 0.92, 0.115, frameDarkMat, 0, 0.28, 0, false, false));
+      const doorGlass = makeBox(0.36, 0.82, 0.125, frontGlassMat, 0, 0.28, 0, false, false);
+      doorGlass.renderOrder = 3;
+      leaf.add(doorGlass);
+      // Vertical dark rubber meeting seal along inner edge
+      leaf.add(makeBox(0.065, leafH, 0.12, darkMetal, -slideDir * (leafW / 2 - 0.03), 0, 0, false, false));
+
       group.add(leaf);
       doorLeaves.push({
         mesh: leaf,
-        openX: rx + slideDir * 0.94,
+        openX: rx + slideDir * 0.96,
         closedX: rx,
       });
 
-      // Door warning beacon light sitting low on the corner edge
+      // Door warning beacon light neatly centered above each door pair
       if (isPairLeft) {
         const beaconMat = new THREE.MeshStandardMaterial({
           color: 0x10b981,
@@ -541,7 +708,7 @@ export function buildMrtTrain(textures: VoxelTexturePack, config: DifficultyConf
           emissiveIntensity: 0.9,
           roughness: 0.2,
         });
-        const beacon = makeBox(0.18, 0.18, 0.18, beaconMat, rx + 0.5, 0.56, frontZ + 0.06, false, false);
+        const beacon = makeBox(0.22, 0.12, 0.14, beaconMat, rx + 0.5, 1.94, frontZ + 0.14, false, false);
         group.add(beacon);
         beaconLights.push(beacon);
       }

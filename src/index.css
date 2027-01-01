@@ -1,9 +1,24 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Chakra Petch", sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-display: "Chakra Petch", "JetBrains Mono", system-ui, sans-serif;
+  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg: #090c10;
+  --panel: #11161f;
+  --panel-alt: #161e2b;
+  --ink: #eaf0f8;
+  --ink-dim: rgba(234, 240, 248, 0.65);
+  --border: rgba(234, 240, 248, 0.12);
+  --accent: #ffb703;
+  --accent-glow: rgba(255, 183, 3, 0.25);
+  --mrt-blue: #0284c7;
+  --emerald: #34d399;
+  --purple: #c084fc;
+  --sky: #38bdf8;
 }
 
 html,
@@ -14,20 +29,88 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+  background-color: var(--bg);
+  color: var(--ink);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+canvas {
+  touch-action: manipulation;
+}
+
+.pt-safe {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+.bottom-safe {
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.right-safe {
+  right: max(1rem, env(safe-area-inset-right));
+}
+
+.left-safe {
+  left: max(1rem, env(safe-area-inset-left));
+}
+
+::selection {
+  background: var(--accent);
+  color: #000000;
 }
 
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: 0.04em;
 }
 
 .font-mono {
   font-family: var(--font-mono);
 }
 
+.chamfer-card {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.brand-stripes {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--accent),
+    var(--accent) 8px,
+    #090c10 8px,
+    #090c10 16px
+  );
+}
+
+.panel-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-section-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
 /* Smooth focus visibility without layout shift */
 button:focus-visible {
-  outline: 2px solid #f59e0b;
+  outline: 2px solid #ffb703;
   outline-offset: 2px;
 }
 

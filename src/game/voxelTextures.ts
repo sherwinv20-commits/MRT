@@ -53,6 +53,7 @@ export interface VoxelTexturePack {
   canopyMetal: THREE.CanvasTexture;
   cardboardBox: THREE.CanvasTexture;
   bayongWeave: THREE.CanvasTexture;
+  platformBoardingArrows: THREE.CanvasTexture;
   faceLight: THREE.CanvasTexture;
   faceTan: THREE.CanvasTexture;
   faceDeep: THREE.CanvasTexture;
@@ -317,6 +318,67 @@ export function createVoxelTexturePack(maxAnisotropy: number): VoxelTexturePack 
   bay.ctx.fillRect(0, 10, 16, 2);
   const bayongWeave = track(finalizePixelTexture(bay.canvas, maxAnisotropy));
 
+  // 15. Platform Boarding Arrows Decal (yellow exit box w/ white outward arrows + yellow side boarding arrows)
+  const arr = makeCanvas(256, 256, 160);
+  const actx = arr.ctx;
+  actx.clearRect(0, 0, 256, 160);
+
+  // Subtle dark border backing under the center exit zone
+  actx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  actx.fillRect(68, 6, 120, 148);
+  // Bright painted yellow center exit rectangle
+  actx.fillStyle = '#facc15';
+  actx.fillRect(72, 10, 112, 140);
+
+  // Two bold white exit arrows pointing outward toward the platform (+Z = down on UV)
+  const drawArrow = (
+    cx: number,
+    tipY: number,
+    tailY: number,
+    headW: number,
+    headLen: number,
+    shaftW: number,
+    color: string
+  ) => {
+    const dir = tipY > tailY ? 1 : -1;
+    actx.fillStyle = color;
+    actx.beginPath();
+    actx.moveTo(cx, tipY);
+    actx.lineTo(cx - headW, tipY - dir * headLen);
+    actx.lineTo(cx - shaftW, tipY - dir * headLen);
+    actx.lineTo(cx - shaftW, tailY);
+    actx.lineTo(cx + shaftW, tailY);
+    actx.lineTo(cx + shaftW, tipY - dir * headLen);
+    actx.lineTo(cx + headW, tipY - dir * headLen);
+    actx.closePath();
+    actx.fill();
+  };
+
+  drawArrow(104, 134, 28, 20, 34, 9, '#f8fafc');
+  drawArrow(152, 134, 28, 20, 34, 9, '#f8fafc');
+
+  // Flanking yellow boarding arrows pointing inward toward the train door (-Z = up on UV)
+  drawArrow(36, 24, 136, 22, 36, 10, '#facc15');
+  drawArrow(220, 24, 136, 22, 36, 10, '#facc15');
+
+  // Authentic light concrete wear specks across the painted arrows
+  const arrRand = seededRand(1515);
+  actx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 420; i++) {
+    const sx = Math.floor(arrRand() * 256);
+    const sy = Math.floor(arrRand() * 160);
+    const sr = 1 + Math.floor(arrRand() * 2);
+    actx.fillStyle = `rgba(0,0,0,${(0.12 + arrRand() * 0.25).toFixed(2)})`;
+    actx.fillRect(sx, sy, sr, sr);
+  }
+  actx.globalCompositeOperation = 'source-over';
+
+  const platformBoardingArrows = new THREE.CanvasTexture(arr.canvas);
+  platformBoardingArrows.colorSpace = THREE.SRGBColorSpace;
+  platformBoardingArrows.anisotropy = Math.min(maxAnisotropy, 8);
+  platformBoardingArrows.needsUpdate = true;
+  track(platformBoardingArrows);
+
   const faceLight = track(createFaceTexture('#f2c29b', '#271a12', '#1e293b', false, false, maxAnisotropy));
   const faceTan = track(createFaceTexture('#d8a074', '#181210', '#111827', true, false, maxAnisotropy));
   const faceDeep = track(createFaceTexture('#c08558', '#1c1917', '#0f172a', false, true, maxAnisotropy));
@@ -331,12 +393,12 @@ export function createVoxelTexturePack(maxAnisotropy: number): VoxelTexturePack 
     ctx.fillStyle = '#1e3a8a';
     ctx.fillRect(0, 0, 256, 6);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 26px "Chakra Petch", sans-serif';
+    ctx.font = 'bold 22px "Silkscreen", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(stationName.replace(' Station', '').toUpperCase(), 128, 26);
     ctx.fillStyle = '#1e293b';
-    ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+    ctx.font = 'bold 10px "Pixelify Sans", sans-serif';
     ctx.fillText(`MRT-3  ▸  NEXT: ${nextStation.toUpperCase()}`, 128, 58);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -350,7 +412,7 @@ export function createVoxelTexturePack(maxAnisotropy: number): VoxelTexturePack 
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, 128, 32);
     ctx.fillStyle = '#f59e0b';
-    ctx.font = 'bold 15px "JetBrains Mono", monospace';
+    ctx.font = 'bold 13px "Silkscreen", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 64, 17);
@@ -375,6 +437,7 @@ export function createVoxelTexturePack(maxAnisotropy: number): VoxelTexturePack 
     canopyMetal,
     cardboardBox,
     bayongWeave,
+    platformBoardingArrows,
     faceLight,
     faceTan,
     faceDeep,

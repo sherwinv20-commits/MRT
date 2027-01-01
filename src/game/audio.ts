@@ -1,19 +1,178 @@
-/** Procedural Web Audio synthesizer for MRT Rush Hour (zero external files). */
+/** Audio manager for MRT Rush Hour: procedural Web Audio SFX + extracted MP3 music and clips. */
+const BG_MUSIC_URL = '/assets/aistudio/bg_music.mp3';
+const LOSE_CLIP_URL = '/assets/aistudio/lose_clip.mp3';
+const WIN_CLIP_URL = '/assets/aistudio/win_clip.mp3';
+
+const BG_NORMAL_VOL = 0.36;
+const BG_DUCKED_VOL = 0.06;
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private bgAudio: HTMLAudioElement | null = null;
+  private loseAudio: HTMLAudioElement | null = null;
+  private winAudio: HTMLAudioElement | null = null;
+
+  private ensureMedia(): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (!this.bgAudio) {
+      const bg = new Audio(BG_MUSIC_URL);
+      bg.loop = true;
+      bg.preload = 'auto';
+      bg.volume = BG_NORMAL_VOL;
+      bg.muted = this.muted;
+      this.bgAudio = bg;
+    }
+    if (!this.loseAudio) {
+      const lose = new Audio(LOSE_CLIP_URL);
+      lose.loop = false;
+      lose.preload = 'auto';
+      lose.volume = 0.85;
+      lose.muted = this.muted;
+      lose.addEventListener('ended', () => this.restoreBgVolume());
+      this.loseAudio = lose;
+    }
+    if (!this.winAudio) {
+      const win = new Audio(WIN_CLIP_URL);
+      win.loop = false;
+      win.preload = 'auto';
+      win.volume = 0.88;
+      win.muted = this.muted;
+      win.addEventListener('ended', () => this.restoreBgVolume());
+      this.winAudio = win;
+    }
+  }
+
+  private restoreBgVolume(): void {
+    const losePlaying = this.loseAudio ? !this.loseAudio.paused && !this.loseAudio.ended : false;
+    const winPlaying = this.winAudio ? !this.winAudio.paused && !this.winAudio.ended : false;
+    if (this.bgAudio && !losePlaying && !winPlaying) {
+      this.bgAudio.volume = BG_NORMAL_VOL;
+    }
+  }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
+  public isBgPlaying(): boolean {
+    return Boolean(this.bgAudio && !this.bgAudio.paused && !this.bgAudio.ended);
+  }
+
   public setMuted(m: boolean): void {
     this.muted = m;
+    if (this.bgAudio) this.bgAudio.muted = m;
+    if (this.loseAudio) this.loseAudio.muted = m;
+    if (this.winAudio) this.winAudio.muted = m;
+    if (m) {
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // ignore speech synthesis errors
+      }
+    } else {
+      this.startBgMusic();
+    }
   }
 
   public toggleMute(): boolean {
-    this.muted = !this.muted;
+    this.setMuted(!this.muted);
     return this.muted;
+  }
+
+  public startBgMusic(): void {
+    this.ensureMedia();
+    if (!this.bgAudio) return;
+    this.bgAudio.muted = this.muted;
+    this.restoreBgVolume();
+    if (!this.muted && this.bgAudio.paused) {
+      this.bgAudio.play().catch(() => {
+        // Browser blocked autoplay until first user interaction
+      });
+    }
+  }
+
+  public restartBgMusic(): void {
+    this.ensureMedia();
+    this.stopEndClips();
+    if (!this.bgAudio) return;
+    this.bgAudio.currentTime = 0;
+    this.bgAudio.muted = this.muted;
+    this.bgAudio.volume = BG_NORMAL_VOL;
+    if (!this.muted) {
+      this.bgAudio.play().catch(() => {
+        // Browser blocked autoplay until first user interaction
+      });
+    }
+  }
+
+  public stopEndClips(): void {
+    if (this.loseAudio) {
+      this.loseAudio.pause();
+      this.loseAudio.currentTime = 0;
+    }
+    if (this.winAudio) {
+      this.winAudio.pause();
+      this.winAudio.currentTime = 0;
+    }
+    if (this.bgAudio) {
+      this.bgAudio.volume = BG_NORMAL_VOL;
+    }
+  }
+
+  public playLoseClip(): void {
+    this.ensureMedia();
+    if (this.muted || !this.loseAudio) return;
+    if (this.winAudio) {
+      this.winAudio.pause();
+      this.winAudio.currentTime = 0;
+    }
+    if (this.bgAudio) {
+      this.bgAudio.volume = BG_DUCKED_VOL;
+    }
+    this.loseAudio.muted = false;
+    this.loseAudio.currentTime = 0;
+    this.loseAudio.play().catch(() => {
+      this.restoreBgVolume();
+    });
+  }
+
+  public playWinClip(): void {
+    this.ensureMedia();
+    if (this.muted || !this.winAudio) return;
+    if (this.loseAudio) {
+      this.loseAudio.pause();
+      this.loseAudio.currentTime = 0;
+    }
+    if (this.bgAudio) {
+      this.bgAudio.volume = BG_DUCKED_VOL;
+    }
+    this.winAudio.muted = false;
+    this.winAudio.currentTime = 0;
+    this.winAudio.play().catch(() => {
+      this.restoreBgVolume();
+    });
+  }
+
+  public dispose(): void {
+    const clean = (audio: HTMLAudioElement | null) => {
+      if (!audio) return;
+      audio.pause();
+      audio.currentTime = 0;
+      audio.src = '';
+    };
+    clean(this.bgAudio);
+    clean(this.loseAudio);
+    clean(this.winAudio);
+    this.bgAudio = null;
+    this.loseAudio = null;
+    this.winAudio = null;
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+    }
   }
 
   private ensure(): AudioContext | null {
@@ -98,11 +257,12 @@ export class SoundEngine {
     this.tone(180, 0.12, 'sawtooth', 0.07, 0, 140);
   }
 
-  public playBoboShout(): void {
+  public playBoboShout(skipSpeech = false): void {
     if (this.muted) return;
     // Punchy comedic horn drop behind the shout
     this.tone(260, 0.16, 'sawtooth', 0.09, 0, 120);
     this.tone(195, 0.2, 'square', 0.06, 0.09, 98);
+    if (skipSpeech) return;
     // Spoken/shouted "BOBO!" via browser SpeechSynthesis (zero external audio files)
     try {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {

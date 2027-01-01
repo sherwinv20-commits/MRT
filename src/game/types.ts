@@ -67,6 +67,8 @@ export interface CommuterArchetype {
   neighborBonus?: number;
   /** Short plain-language trait badge text on the boarding dock card */
   traitLabel?: string;
+  /** Multiplier for how fast waiting stress rises (default 1.0) */
+  stressRate?: number;
   /** Per-cell visual style so multi-tile groups look rich and varied */
   cellRoles: ReadonlyArray<'person' | 'backpack' | 'box' | 'umbrella' | 'personAlt' | 'luggage' | 'taho'>;
 }
@@ -77,6 +79,8 @@ export interface CommuterInstance {
   rotation: 0 | 1 | 2 | 3; // multiples of 90 deg
   /** Variant color seed for visual variety */
   colorVariant: number;
+  /** Waiting stress level from 0 (calm) to 100 (walks out late) */
+  stress: number;
 }
 
 export interface PlacedCommuter {
@@ -114,6 +118,7 @@ export interface DepartureSummary {
   fullRows: number;
   tightFits: number;
   boboCount: number;
+  lateCount: number;
   timeRemaining: number;
   rank: 'S' | 'A' | 'B' | 'C';
   rankLabel: string;
@@ -143,6 +148,7 @@ export interface HudSnapshot {
   priorityMatches: number;
   fullRows: number;
   boboCount: number;
+  lateCount: number;
   muted: boolean;
   cameraMode: 'tactical' | 'cinematic';
   hoverStatus: 'none' | 'valid' | 'priority' | 'invalid';
@@ -281,6 +287,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     accentColor: 0x1e3a8a,
     cssColor: '#3b82f6',
     cssAccent: '#93c5fd',
+    stressRate: 1.35,
     cellRoles: ['person'],
   },
   lola: {
@@ -295,6 +302,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssAccent: '#fde68a',
     isPriority: true,
     traitLabel: 'Priority 2x',
+    stressRate: 0.72,
     cellRoles: ['person'],
   },
   nurse: {
@@ -309,6 +317,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssAccent: '#e0f2fe',
     bonusTimeOnBoard: 3,
     traitLabel: '+3s Time',
+    stressRate: 1.25,
     cellRoles: ['person'],
   },
   taho: {
@@ -326,6 +335,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#e11d48',
     cssAccent: '#fecdd3',
     traitLabel: '+150 Pts',
+    stressRate: 1.15,
     cellRoles: ['person', 'taho'],
   },
   student: {
@@ -342,6 +352,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#10b981',
     cssAccent: '#a7f3d0',
     traitLabel: 'Long Bag',
+    stressRate: 1.1,
     cellRoles: ['person', 'backpack'],
   },
   couple: {
@@ -359,6 +370,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#ec4899',
     cssAccent: '#fbcfe8',
     traitLabel: 'Cozy +100',
+    stressRate: 0.95,
     cellRoles: ['person', 'personAlt'],
   },
   courier: {
@@ -376,6 +388,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#f97316',
     cssAccent: '#fed7aa',
     traitLabel: '+2s Time',
+    stressRate: 1.3,
     cellRoles: ['person', 'box'],
   },
   worker: {
@@ -392,6 +405,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#eab308',
     cssAccent: '#fef08a',
     traitLabel: 'Toolbox',
+    stressRate: 1.0,
     cellRoles: ['person', 'luggage'],
   },
   barkada: {
@@ -410,6 +424,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#8b5cf6',
     cssAccent: '#ddd6fe',
     traitLabel: 'L-Shape',
+    stressRate: 0.92,
     cellRoles: ['person', 'personAlt', 'person'],
   },
   umbrella: {
@@ -427,6 +442,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#06b6d4',
     cssAccent: '#a5f3fc',
     traitLabel: '3-Long',
+    stressRate: 1.05,
     cellRoles: ['person', 'umbrella', 'personAlt'],
   },
   balikbayan: {
@@ -445,6 +461,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#d97706',
     cssAccent: '#fcd34d',
     traitLabel: '+200 Pts',
+    stressRate: 0.9,
     cellRoles: ['person', 'box', 'luggage'],
   },
   family: {
@@ -463,6 +480,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#ef4444',
     cssAccent: '#fecaca',
     traitLabel: 'T-Shape',
+    stressRate: 0.85,
     cellRoles: ['person', 'personAlt', 'person', 'backpack'],
   },
   fiesta: {
@@ -483,6 +501,7 @@ export const COMMUTER_ARCHETYPES: Record<CommuterKind, CommuterArchetype> = {
     cssColor: '#f43f5e',
     cssAccent: '#fde047',
     traitLabel: '2x2 +4s',
+    stressRate: 0.88,
     cellRoles: ['person', 'personAlt', 'taho', 'box'],
   },
 };
